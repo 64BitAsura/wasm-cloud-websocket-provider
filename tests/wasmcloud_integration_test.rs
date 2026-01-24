@@ -15,7 +15,7 @@ mod tests {
     fn test_integration_with_wasmcloud() {
         let provider = Provider::new();
         assert!(provider.connect().is_ok());
-        
+
         // Assuming you have some way to send messages
         let response = provider.send_message("Test Message");
         assert_eq!(response, "Expected Response");
