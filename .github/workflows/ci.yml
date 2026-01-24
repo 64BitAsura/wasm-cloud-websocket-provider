@@ -12,6 +12,7 @@ env:
 jobs:
   test:
     name: Test
+    runs-on: linux
     steps:
     - uses: actions/checkout@v3
     
