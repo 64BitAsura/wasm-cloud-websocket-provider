@@ -835,14 +835,9 @@ impl Provider for WebSocketMessagingProvider {
         let initial_config = config.get_config();
         info!(provider_id, ?initial_config, "initializing WebSocket provider");
 
-        // If there's config, update the default config
-        if !initial_config.is_empty() {
-            let conn_config = ConnectionConfig::from_map(initial_config)?;
-            // For simplicity, we'll apply the config as the default
-            // In a more complex scenario, you might want to merge or store it differently
-            let mut provider = self.clone();
-            provider.default_config = conn_config;
-        }
+        // Note: The default_config is not wrapped in Arc<RwLock>, so we cannot update it here.
+        // Initial configuration would need to be handled during provider construction if needed.
+        // For now, link-specific configuration is passed via link config and merged with defaults.
 
         Ok(())
     }
