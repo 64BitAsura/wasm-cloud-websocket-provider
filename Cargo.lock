@@ -3039,6 +3039,7 @@ dependencies = [
  "uuid",
  "wasmcloud-provider-sdk",
  "wit-bindgen 0.34.0",
+ "wit-bindgen-wrpc",
 ]
 
 [[package]]
@@ -3054,6 +3055,7 @@ dependencies = [
  "futures",
  "nkeys",
  "once_cell",
+ "opentelemetry",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -3061,6 +3063,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-futures",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "wasmcloud-core",
  "wasmcloud-tracing",
@@ -3101,6 +3104,17 @@ dependencies = [
  "ahash",
  "bitflags 2.10.0",
  "hashbrown 0.14.5",
+ "indexmap 2.12.0",
+ "semver",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.220.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d07b6a3b550fefa1a914b6d54fc175dd11c3392da11eee604e6ffc759805d25"
+dependencies = [
+ "bitflags 2.10.0",
  "indexmap 2.12.0",
  "semver",
 ]
@@ -3349,7 +3363,18 @@ checksum = "163cee59d3d5ceec0b256735f3ab0dccac434afb0ec38c406276de9c5a11e906"
 dependencies = [
  "anyhow",
  "heck",
- "wit-parser",
+ "wit-parser 0.219.2",
+]
+
+[[package]]
+name = "wit-bindgen-core"
+version = "0.36.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b632a5a0fa2409489bd49c9e6d99fcc61bb3d4ce9d1907d44662e75a28c71172"
+dependencies = [
+ "anyhow",
+ "heck",
+ "wit-parser 0.220.1",
 ]
 
 [[package]]
@@ -3382,7 +3407,7 @@ dependencies = [
  "prettyplease",
  "syn",
  "wasm-metadata",
- "wit-bindgen-core",
+ "wit-bindgen-core 0.34.0",
  "wit-component",
 ]
 
@@ -3397,8 +3422,55 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
- "wit-bindgen-core",
+ "wit-bindgen-core 0.34.0",
  "wit-bindgen-rust",
+]
+
+[[package]]
+name = "wit-bindgen-wrpc"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "440bab1066ac404ae47f7236ed445d487c1f3f5fc9c49f9ce59a5ba29676e25d"
+dependencies = [
+ "anyhow",
+ "bitflags 2.10.0",
+ "bytes",
+ "futures",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "wasm-tokio",
+ "wit-bindgen-wrpc-rust-macro",
+ "wrpc-transport",
+]
+
+[[package]]
+name = "wit-bindgen-wrpc-rust"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8426d4ff0b2bb232899b1e85a4d2345e87ed0a3eef7cc1d718c128bb9d5a3266"
+dependencies = [
+ "anyhow",
+ "heck",
+ "prettyplease",
+ "syn",
+ "wit-bindgen-core 0.36.0",
+ "wrpc-introspect",
+]
+
+[[package]]
+name = "wit-bindgen-wrpc-rust-macro"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75a9b682744436d7ff32bf6af162d1a71cf625ef59f8c8a9be592a2efbf5c7c0"
+dependencies = [
+ "anyhow",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "syn",
+ "wit-bindgen-core 0.36.0",
+ "wit-bindgen-wrpc-rust",
 ]
 
 [[package]]
@@ -3417,7 +3489,7 @@ dependencies = [
  "wasm-encoder 0.219.2",
  "wasm-metadata",
  "wasmparser 0.219.2",
- "wit-parser",
+ "wit-parser 0.219.2",
 ]
 
 [[package]]
@@ -3439,10 +3511,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "wit-parser"
+version = "0.220.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae2a7999ed18efe59be8de2db9cb2b7f84d88b27818c79353dfc53131840fe1a"
+dependencies = [
+ "anyhow",
+ "id-arena",
+ "indexmap 2.12.0",
+ "log",
+ "semver",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "unicode-xid",
+ "wasmparser 0.220.1",
+]
+
+[[package]]
 name = "writeable"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9edde0db4769d2dc68579893f2306b26c6ecfbe0ef499b013d731b7b9247e0b9"
+
+[[package]]
+name = "wrpc-introspect"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "925ce48bc83f62868906406dd382ff948e0b7c3ffa87ccfa1b4be7a36f396284"
+dependencies = [
+ "wit-parser 0.220.1",
+]
 
 [[package]]
 name = "wrpc-transport"

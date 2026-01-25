@@ -27,8 +27,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2.5"
 uuid = { version = "1.6", features = ["v4"] }
-wasmcloud-provider-sdk = "0.16"
+wasmcloud-provider-sdk = { version = "0.16", features = ["otel"] }
 wit-bindgen = "0.34"
+wit-bindgen-wrpc = "0.10"
 
 [dev-dependencies]
 base64 = "0.22"

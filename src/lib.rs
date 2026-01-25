@@ -10,8 +10,26 @@ use futures::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
-use tracing::{debug, error, info, instrument};
+use tracing::{debug, error, info, instrument, warn};
 use url::Url;
+use wasmcloud_provider_sdk::{
+    get_connection, run_provider, serve_provider_exports, Context, LinkConfig, LinkDeleteInfo,
+    Provider, ProviderInitConfig,
+};
+
+pub(crate) mod bindings {
+    wit_bindgen_wrpc::generate!({
+        with: {
+            "wasmcloud:messaging/types@0.2.0": generate,
+            "wasmcloud:messaging/handler@0.2.0": generate,
+            "wasmcloud:messaging/consumer@0.2.0": generate
+        }
+    });
+}
+
+// Import the generated types
+use bindings::exports::wasmcloud::messaging::consumer::Handler;
+use bindings::wasmcloud::messaging::types::BrokerMessage as WitBrokerMessage;
 
 mod connection;
 mod server;
@@ -92,6 +110,34 @@ impl Default for WebSocketMessagingProvider {
 }
 
 impl WebSocketMessagingProvider {
+    /// Execute the provider, loading host data and running the provider
+    pub async fn run() -> Result<()> {
+        // Initialize observability
+        use wasmcloud_provider_sdk::initialize_observability;
+        initialize_observability!(
+            "websocket-provider",
+            std::env::var_os("PROVIDER_WEBSOCKET_FLAMEGRAPH_PATH")
+        );
+
+        let provider = Self::default();
+        let shutdown = run_provider(provider.clone(), "websocket-provider")
+            .await
+            .context("failed to run provider")?;
+
+        let connection = get_connection();
+        serve_provider_exports(
+            &connection
+                .get_wrpc_client(connection.provider_key())
+                .await
+                .context("failed to get wrpc client")?,
+            provider,
+            shutdown,
+            bindings::serve,
+        )
+        .await
+        .context("failed to serve provider exports")
+    }
+
     /// Create a new provider with default configuration
     pub fn new() -> Self {
         Self::default()
@@ -590,7 +636,7 @@ impl WebSocketMessagingProvider {
 
     /// Handle a new link configuration (component linking to this provider)
     #[instrument(skip(self, config))]
-    pub async fn receive_link_config_as_target(
+    async fn handle_link_config_as_target(
         &self,
         source_id: &str,
         config: HashMap<String, String>,
@@ -615,7 +661,7 @@ impl WebSocketMessagingProvider {
 
     /// Handle link configuration when provider is the source
     #[instrument(skip(self, config))]
-    pub async fn receive_link_config_as_source(
+    async fn handle_link_config_as_source(
         &self,
         target_id: &str,
         config: HashMap<String, String>,
@@ -640,7 +686,7 @@ impl WebSocketMessagingProvider {
 
     /// Handle link deletion (component unlinking from provider)
     #[instrument(skip(self))]
-    pub async fn delete_link_as_target(&self, source_id: &str) -> Result<()> {
+    async fn handle_delete_link_as_target(&self, source_id: &str) -> Result<()> {
         info!("Deleting link for source component: {}", source_id);
 
         let mut components = self.consumer_components.write().await;
@@ -657,7 +703,7 @@ impl WebSocketMessagingProvider {
 
     /// Handle link deletion when provider is the source
     #[instrument(skip(self))]
-    pub async fn delete_link_as_source(&self, target_id: &str) -> Result<()> {
+    async fn handle_delete_link_as_source(&self, target_id: &str) -> Result<()> {
         info!("Deleting link for target component: {}", target_id);
 
         let mut components = self.handler_components.write().await;
@@ -672,7 +718,7 @@ impl WebSocketMessagingProvider {
     }
 
     /// Shutdown the provider, closing all connections
-    pub async fn shutdown(&self) -> Result<()> {
+    async fn handle_shutdown(&self) -> Result<()> {
         info!("Shutting down WebSocket messaging provider");
 
         // Stop server if running
@@ -709,6 +755,133 @@ mod base64 {
                 hex.chars().collect::<Vec<_>>()
             })
             .collect()
+    }
+}
+
+/// Implement the Handler trait from generated bindings for the consumer interface
+impl Handler<Option<Context>> for WebSocketMessagingProvider {
+    /// Publish a message to a subject without awaiting a response
+    async fn publish(
+        &self,
+        ctx: Option<Context>,
+        msg: WitBrokerMessage,
+    ) -> Result<Result<(), String>> {
+        let component_id = ctx
+            .and_then(|c| c.component)
+            .ok_or_else(|| anyhow!("No component ID in context"))?;
+
+        debug!(
+            "Publishing message from component {}: subject={}",
+            component_id, msg.subject
+        );
+
+        // Convert WIT BrokerMessage to internal BrokerMessage
+        let broker_msg = BrokerMessage {
+            subject: msg.subject,
+            body: Bytes::from(msg.body),
+            reply_to: msg.reply_to,
+        };
+
+        // Use the existing publish method
+        match self.publish(&component_id, broker_msg).await {
+            Ok(_) => Ok(Ok(())),
+            Err(e) => {
+                error!("Failed to publish message: {}", e);
+                Ok(Err(e.to_string()))
+            }
+        }
+    }
+
+    /// Perform a request operation on a subject
+    async fn request(
+        &self,
+        ctx: Option<Context>,
+        subject: String,
+        body: Bytes,
+        timeout_ms: u32,
+    ) -> Result<Result<WitBrokerMessage, String>> {
+        let component_id = ctx
+            .and_then(|c| c.component)
+            .ok_or_else(|| anyhow!("No component ID in context"))?;
+
+        debug!(
+            "Request from component {}: subject={}",
+            component_id, subject
+        );
+
+        // Use the existing request method
+        match self
+            .request(&component_id, subject, body, timeout_ms)
+            .await
+        {
+            Ok(broker_msg) => Ok(Ok(WitBrokerMessage {
+                subject: broker_msg.subject,
+                body: broker_msg.body,
+                reply_to: broker_msg.reply_to,
+            })),
+            Err(e) => {
+                warn!("Request failed: {}", e);
+                Ok(Err(e.to_string()))
+            }
+        }
+    }
+}
+
+/// Implement the Provider trait to handle link lifecycle
+impl Provider for WebSocketMessagingProvider {
+    /// Initialize the provider with the given configuration
+    async fn init(&self, config: impl ProviderInitConfig) -> Result<()> {
+        let provider_id = config.get_provider_id();
+        let initial_config = config.get_config();
+        info!(provider_id, ?initial_config, "initializing WebSocket provider");
+
+        // Note: The default_config is not wrapped in Arc<RwLock>, so we cannot update it here.
+        // Initial configuration would need to be handled during provider construction if needed.
+        // For now, link-specific configuration is passed via link config and merged with defaults.
+
+        Ok(())
+    }
+
+    /// When a component links to this provider (provider is target)
+    async fn receive_link_config_as_target(&self, link_config: LinkConfig<'_>) -> Result<()> {
+        let source_id = link_config.source_id;
+        let config = link_config.config.clone();
+        info!("Receiving link config for source component: {}", source_id);
+
+        self.handle_link_config_as_target(source_id, config)
+            .await
+    }
+
+    /// When this provider links to a component (provider is source)
+    async fn receive_link_config_as_source(&self, link_config: LinkConfig<'_>) -> Result<()> {
+        let target_id = link_config.target_id;
+        let config = link_config.config.clone();
+        info!("Receiving link config for target component: {}", target_id);
+
+        self.handle_link_config_as_source(target_id, config)
+            .await
+    }
+
+    /// When a link is deleted from a component to this provider
+    async fn delete_link_as_target(&self, link: impl LinkDeleteInfo) -> Result<()> {
+        let source_id = link.get_source_id();
+        info!("Deleting link for source component: {}", source_id);
+        
+        self.handle_delete_link_as_target(source_id).await
+    }
+
+    /// When a link is deleted from this provider to a component
+    async fn delete_link_as_source(&self, link: impl LinkDeleteInfo) -> Result<()> {
+        let target_id = link.get_target_id();
+        info!("Deleting link for target component: {}", target_id);
+        
+        self.handle_delete_link_as_source(target_id).await
+    }
+
+    /// Handle provider shutdown
+    async fn shutdown(&self) -> Result<()> {
+        info!("Shutting down WebSocket messaging provider");
+        self.handle_shutdown().await
     }
 }
 

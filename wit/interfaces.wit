@@ -1,6 +1,6 @@
 package wasmcloud:provider-messaging-websocket;
 
-world interfaces {
+world provider-messaging-websocket {
     import wasmcloud:messaging/handler@0.2.0;
 
     export wasmcloud:messaging/consumer@0.2.0;
