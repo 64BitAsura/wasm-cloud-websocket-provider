@@ -2,6 +2,206 @@
 
 This document outlines the development practices and standards for contributing to the WebSocket Messaging Provider project as a senior Rust developer.
 
+## Implementation Documentation
+
+### Project Overview
+
+This is a **wasmCloud capability provider** that implements the `wasmcloud:messaging` contract using WebSocket as the transport backend. The provider supports both:
+
+1. **WebSocket Client Mode** - Connect to external WebSocket servers
+2. **WebSocket Server Mode** - Accept incoming WebSocket connections
+
+### Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        wasmCloud Host                           │
+│                                                                 │
+│  ┌──────────────────┐     ┌──────────────────────────────────┐ │
+│  │  wasmCloud       │     │  WebSocket Messaging Provider    │ │
+│  │  Component       │◄───►│                                  │ │
+│  │  (Handler)       │     │  ┌────────────────────────────┐  │ │
+│  └──────────────────┘     │  │ Client Mode:               │  │ │
+│                           │  │ - Connects to WS servers   │  │ │
+│  ┌──────────────────┐     │  │ - Broadcasts to handlers   │  │ │
+│  │  wasmCloud       │     │  │ - Session tracking         │  │ │
+│  │  Component       │◄───►│  └────────────────────────────┘  │ │
+│  │  (Consumer)      │     │                                  │ │
+│  └──────────────────┘     │  ┌────────────────────────────┐  │ │
+│                           │  │ Server Mode:               │  │ │
+│                           │  │ - Accepts WS connections   │  │ │
+│                           │  │ - Multi-client support     │  │ │
+│                           │  │ - Broadcast to all clients │  │ │
+│                           │  └────────────────────────────┘  │ │
+│                           └──────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────────┘
+                               │
+                               ▼
+                    ┌────────────────────┐
+                    │  Remote WebSocket  │
+                    │  Server/Clients    │
+                    └────────────────────┘
+```
+
+### Module Structure
+
+```
+src/
+├── lib.rs          # Main provider implementation (WebSocketMessagingProvider)
+├── main.rs         # Binary entry point
+├── connection.rs   # Connection configuration and management
+└── server.rs       # WebSocket server mode implementation
+
+tests/
+├── integration_test.rs           # Core integration tests
+├── server_mode_test.rs           # Server mode specific tests
+├── client_broadcast_test.rs      # Client broadcast tests
+├── wasmcloud_integration_test.rs # wasmCloud pattern tests
+├── example_server_mode_test.rs   # Server mode example tests
+└── example_client_mode_test.rs   # Client mode example tests
+
+examples/
+├── basic_usage.rs     # Basic client mode example
+├── client_broadcast.rs # Client with message broadcasting
+└── server_mode.rs     # Server mode example
+
+wasmcloud-example/        # Full wasmCloud server mode integration
+wasmcloud-example-client/ # Full wasmCloud client mode integration
+```
+
+### Key Components
+
+#### 1. BrokerMessage
+The core message type exchanged between components:
+```rust
+pub struct BrokerMessage {
+    pub subject: String,      // Message topic/subject
+    pub body: Bytes,          // Message payload
+    pub reply_to: Option<String>,  // Session ID for replies
+}
+```
+
+#### 2. WebSocketMessagingProvider
+Main provider struct managing:
+- Consumer components (send messages)
+- Handler components (receive messages)
+- Session storage (session ID → component ID mapping)
+- Server state (for server mode)
+
+#### 3. ConnectionConfig
+Configuration for WebSocket connections:
+- `mode`: "client" or "server"
+- `uri`: WebSocket URI or bind address
+- `connect_timeout_sec`: Connection timeout
+- `enable_session_tracking`: Enable session tracking
+- `auth_token`: Optional authentication token
+
+### Message Flow
+
+#### Client Mode (Receiving from Remote Server)
+```
+Remote WS Server
+       │
+       ▼ (WebSocket message)
+WebSocketMessagingProvider
+       │
+       ├─► parse_message_static()
+       │
+       ▼
+handler_components.iter()
+       │
+       ├─► Handler 1 (component receives BrokerMessage)
+       ├─► Handler 2 (component receives BrokerMessage)
+       └─► Handler N (component receives BrokerMessage)
+```
+
+#### Client Mode (Sending to Remote Server)
+```
+wasmCloud Component
+       │
+       ▼ publish(component_id, BrokerMessage)
+WebSocketMessagingProvider
+       │
+       ▼ encode_message()
+       │
+       ▼
+Remote WS Server
+```
+
+### Configuration Options
+
+| Property | Description | Default |
+|----------|-------------|---------|
+| `MODE` | "client" or "server" | client |
+| `URI` | WebSocket URI | ws://127.0.0.1:8080 |
+| `CONNECT_TIMEOUT_SEC` | Connection timeout | 30 |
+| `ENABLE_SESSION_TRACKING` | Track sessions | true |
+| `AUTH_TOKEN` | Auth token | None |
+| `HEADER_<name>` | Custom headers | None |
+
+### Development Workflow
+
+#### Feature Implementation Steps
+
+1. **Analyze Requirements**
+   - Understand the feature scope
+   - Identify affected components
+   - Review existing tests
+
+2. **Design Phase**
+   - Document functions needed
+   - Create control flow diagrams
+   - Define data structures
+
+3. **Implementation**
+   - Write code following single responsibility principle
+   - Add comprehensive error handling
+   - Implement session tracking if needed
+
+4. **Testing**
+   - Add unit tests for new functions
+   - Add integration tests for complete flows
+   - Verify with wasmCloud examples
+
+5. **Verification**
+   ```bash
+   cargo fmt -- --check
+   cargo clippy -- -D warnings
+   cargo test
+   cargo build --release
+   ```
+
+### CI/CD Pipeline
+
+The project uses GitHub Actions (`.github/workflows/ci.yml`) with:
+
+1. **Test Job**
+   - Check formatting (`cargo fmt -- --check`)
+   - Build (`cargo build --verbose`)
+   - Run tests (`cargo test --verbose`)
+   - Run example integration tests
+   - Build release (`cargo build --release`)
+
+2. **Security Audit Job**
+   - Runs `cargo audit` for dependency vulnerabilities
+
+3. **Publish Job** (on main branch push)
+   - Package crate
+   - Create GitHub Release
+   - Upload `.crate` artifact
+
+### Adding New Features
+
+When adding new features, follow this checklist:
+
+- [ ] Design documented in issue/PR description
+- [ ] Functions follow single responsibility
+- [ ] Error handling is comprehensive
+- [ ] Session tracking integrated if needed
+- [ ] Tests added (unit + integration)
+- [ ] Documentation updated (README, this file)
+- [ ] CI/CD passes
+
 ## Core Principles
 
 ### 1. Atomic Commits
